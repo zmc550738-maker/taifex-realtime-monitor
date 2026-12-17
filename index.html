@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>台指期即時報價監控</title>
+<title>台指監控 · 夜盤即時與持股估算</title>
 <style>
   :root{
-    --blue:#1d6fd1; --blue2:#155aab; --bg:#eef1f6; --card:#fff; --text:#1c2733;
+    --blue:#14365e; --blue2:#0f2a4a; --gold:#c9a227; --bg:#eef1f6; --card:#fff; --text:#1c2733;
     --muted:#7a8794; --up:#e5484d; --down:#1a9e54; --orange:#f08c00; --border:#e3e8ef;
   }
   *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
@@ -17,9 +17,13 @@
   .wrap{max-width:560px; margin:0 auto; padding-bottom:86px}
   /* 頂部藍色區 */
   header.top{position:sticky; top:0; z-index:20;
-    background:linear-gradient(180deg,#2b83e0,#1d6fd1 55%,#1963ba);
+    background:linear-gradient(180deg,#163a63,#0f2a4a 60%,#0b2138); border-bottom:3px solid var(--gold);
     padding:calc(10px + env(safe-area-inset-top)) 14px 14px;
     display:flex; align-items:center; justify-content:space-between; gap:10px}
+  .brand{color:#fff; line-height:1.25; min-width:0}
+  .brand b{font-size:19px; letter-spacing:2px}
+  .brand b i{color:var(--gold); font-style:normal}
+  .brand small{display:block; color:#b9c9dc; font-size:11px; letter-spacing:1px; white-space:nowrap}
   .iconBtn{width:42px; height:42px; flex:0 0 42px; border:0; border-radius:50%;
     background:transparent; color:#fff; cursor:pointer; display:flex;
     align-items:center; justify-content:center; padding:0}
@@ -29,7 +33,7 @@
     flex:0 1 230px}
   .seg button{flex:1; border:0; background:transparent; color:#eaf3fd; font-size:17px;
     font-weight:600; padding:8px 0; border-radius:999px; cursor:pointer; letter-spacing:2px}
-  .seg button.on{background:#fff; color:var(--blue2)}
+  .seg button.on{background:var(--gold); color:#0f2a4a}
   /* 報價區（淺底） */
   .quote{background:linear-gradient(180deg,#eaf2fb,#f7fafd); padding:14px 16px 12px}
   .qRow1{display:flex; align-items:baseline; justify-content:space-between; gap:10px}
@@ -86,6 +90,24 @@
     border-radius:999px; padding:6px 12px; font-size:14px; cursor:pointer}
   .stepPills button.on{background:var(--blue); border-color:var(--blue); color:#fff;
     font-weight:700}
+  /* 我的持股估算（自有特色） */
+  .holdCard{background:var(--card); margin-top:10px; padding:14px 16px;
+    border-left:4px solid var(--gold)}
+  .holdCard h2{font-size:17px; margin:0 0 4px; color:var(--blue2)}
+  .holdCard h2 i{color:var(--gold); font-style:normal}
+  .holdRow{display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+    padding:11px 0; border-bottom:1px solid var(--border); font-size:15px}
+  .holdRow:last-of-type{border-bottom:0}
+  .holdRow .code{font-weight:800; min-width:64px}
+  .holdRow label{color:var(--muted); font-size:13px}
+  .holdRow input{width:64px; font-size:15px; padding:5px 7px; text-align:right;
+    border:1px solid var(--border); border-radius:8px; font-variant-numeric:tabular-nums}
+  .holdRow .est{margin-left:auto; text-align:right; line-height:1.45}
+  .holdRow .est b{font-size:19px}
+  .holdRow .est small{display:block; color:var(--muted); font-size:12.5px}
+  .sellLine{background:#fbf6e3; border:1px solid #eadfae; border-radius:10px;
+    padding:10px 12px; margin-top:10px; font-size:15px; line-height:1.6}
+  .sellLine b{color:#8a6d0b; font-size:18px}
   /* 監控紀錄 */
   .logCard{background:var(--card); margin-top:10px; padding:6px 16px 10px}
   ul.log{list-style:none; margin:0; padding:0}
@@ -130,12 +152,13 @@
     flex-direction:column; align-items:center; gap:3px}
   nav.tabs button svg{width:24px; height:24px; fill:none; stroke:currentColor;
     stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round}
-  nav.tabs button.on{color:var(--blue); font-weight:700}
+  nav.tabs button.on{color:var(--blue2); font-weight:700; box-shadow:inset 0 3px 0 var(--gold)}
 </style>
 </head>
 <body>
 <div class="wrap">
   <header class="top">
+    <div class="brand"><b>台指<i>監控</i></b><small>夜盤即時 · 持股估算</small></div>
     <button class="iconBtn" id="gearBtn" type="button" aria-label="設定">
       <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>
     </button>
@@ -192,6 +215,25 @@
       這是瀏覽器的限制。畫面開著時每 2 秒即時更新；切回前景會立刻刷新。
       若需要背景通知，請改用伺服器端監控（達標傳訊息）。</div>
 
+    <section class="holdCard" id="holdCard">
+      <h2><i>◆</i> 我的持股估算</h2>
+      <p class="note">依台指期即時漲跌幅估算預估開盤價（00685L 約 2 倍、00406A 約 1.3 倍），
+        為估算值、非即時報價，實際開盤受溢折價與成分股影響。張數與昨收可改，會存在這台裝置。</p>
+      <div class="holdRow">
+        <span class="code">00685L</span>
+        <label>張 <input id="h685Shares" type="number" inputmode="decimal" min="0" step="1"></label>
+        <label>昨收 <input id="h685Prev" type="number" inputmode="decimal" min="0" step="0.01" placeholder="填昨收"></label>
+        <span class="est"><b id="h685Est">--</b><small id="h685Chg">填昨收後估算</small></span>
+      </div>
+      <div class="holdRow">
+        <span class="code">00406A</span>
+        <label>張 <input id="h406Shares" type="number" inputmode="decimal" min="0" step="1"></label>
+        <label>昨收 <input id="h406Prev" type="number" inputmode="decimal" min="0" step="0.01" placeholder="填昨收"></label>
+        <span class="est"><b id="h406Est">--</b><small id="h406Chg">填昨收後估算</small></span>
+      </div>
+      <div class="sellLine" id="sellLine">賣 36 張 00685L 約領回 <b>--</b>（未扣手續費與交易稅，填昨收後估算）</div>
+    </section>
+
     <section class="logCard" id="logCard">
       <ul class="log" id="log"></ul>
       <div class="empty" id="logEmpty">尚無紀錄，累計漲跌跨過間隔時會新增一筆。</div>
@@ -243,14 +285,14 @@
     </section>
     <section class="panel">
       <h2>關於</h2>
-      <p class="note">台指期即時報價監控（開源 MIT）。資料來源：CubeLV 公開
+      <p class="note">台指監控（開源 MIT）。資料來源：CubeLV 公開
         Market Data API（TAIFEX 台指期近月 TXF1，免登入），報價每 2 秒更新，
         畫面顯示交易所時間戳可自行核對；公開來源與券商逐筆報價可能差 1–3 秒。
         本工具僅供資訊參考，不構成投資建議，無下單功能。</p>
     </section>
   </main>
 
-  <footer>資料來源 CubeLV 公開 API · 每 2 秒更新 · 開源 MIT 授權</footer>
+  <footer>台指監控 · 資料來源 CubeLV 公開 API · 每 2 秒更新 · 開源 MIT 授權</footer>
 </div>
 
 <nav class="tabs"><div class="inner">
@@ -397,6 +439,51 @@ function renderQuote(){
     (stale ? ` <span class="warn">（非交易時段或資料未更新）</span>` : "");
   $("dot").className = "dot" + (stale ? " stale" : "");
   $("liveText").textContent = stale ? "資料未更新" : "監控中";
+  renderHoldings();
+}
+
+/* ---------- 我的持股估算 ---------- */
+const HOLD_KEY = "taizhi-holdings-v1";
+const holdDefaults = {s685:147, p685:"", s406:165, p406:""};
+let holdings = {...holdDefaults};
+try{ holdings = {...holdDefaults, ...JSON.parse(localStorage.getItem(HOLD_KEY) || "{}")}; }catch(e){}
+function holdInit(){
+  $("h685Shares").value = holdings.s685; $("h685Prev").value = holdings.p685;
+  $("h406Shares").value = holdings.s406; $("h406Prev").value = holdings.p406;
+  const bind = (id, key) => $(id).addEventListener("input", e => {
+    holdings[key] = e.target.value;
+    try{ localStorage.setItem(HOLD_KEY, JSON.stringify(holdings)); }catch(err){}
+    renderHoldings();
+  });
+  bind("h685Shares","s685"); bind("h685Prev","p685");
+  bind("h406Shares","s406"); bind("h406Prev","p406");
+}
+function futPct(){
+  if (!quote) return null;
+  if (quote.changeRate != null) return quote.changeRate;
+  const ref = px(quote.referencePrice);
+  return ref ? (px(quote.lastPrice)-ref)/ref*100 : null;
+}
+function estOne(prev, shares, beta, pct, estEl, chgEl){
+  prev = parseFloat(prev); shares = parseFloat(shares);
+  if (!(prev > 0) || pct == null){ $(estEl).textContent = "--";
+    $(chgEl).textContent = pct == null ? "等待報價" : "填昨收後估算"; return null; }
+  const est = prev * (1 + beta*pct/100);
+  const mv = (est-prev) * (shares > 0 ? shares : 0) * 1000;
+  const up = est >= prev;
+  $(estEl).textContent = "約 " + est.toFixed(2);
+  $(estEl).className = up ? "up" : "down";
+  $(chgEl).innerHTML = `估漲跌 ${(beta*pct >= 0 ? "+" : "")}${(beta*pct).toFixed(2)}%` +
+    (shares > 0 ? ` · 市值 <span class="${up?"up":"down"}">${mv >= 0 ? "+" : "-"}${fmt(Math.abs(mv))}</span>` : "");
+  return est;
+}
+function renderHoldings(){
+  const pct = futPct();
+  const e685 = estOne(holdings.p685, holdings.s685, 2.0, pct, "h685Est", "h685Chg");
+  estOne(holdings.p406, holdings.s406, 1.3, pct, "h406Est", "h406Chg");
+  $("sellLine").innerHTML = e685
+    ? `賣 36 張 00685L 約領回 <b>${fmt(e685*36000)}</b> 元（估算價 ${e685.toFixed(2)}，未扣手續費與交易稅）`
+    : "賣 36 張 00685L 約領回 <b>--</b>（未扣手續費與交易稅，填昨收後估算）";
 }
 
 /* ---------- 走勢圖：左標籤牌、右價格軸、底部量柱、固定時間軸 ---------- */
@@ -726,7 +813,7 @@ $("btnDay").onclick = () => { viewSession = "day"; setSeg(); loadBars(); };
 $("btnNight").onclick = () => { viewSession = "night"; setSeg(); loadBars(); };
 window.addEventListener("resize", drawChart);
 
-setSeg();
+setSeg(); holdInit(); renderHoldings();
 (async () => {
   await tick();
   await loadBars();
