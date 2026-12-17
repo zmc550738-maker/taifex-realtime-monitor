@@ -51,7 +51,27 @@
   .stamp .warn{color:var(--orange); font-weight:600}
   /* 走勢圖 */
   .chartCard{background:var(--card); padding:8px 4px 2px}
-  canvas{width:100%; height:350px; display:block}
+  canvas{width:100%; height:350px; display:block; touch-action:none}
+  .chartCard{position:relative}
+  .crossTip{position:absolute; display:none; pointer-events:none; z-index:5;
+    background:rgba(238,245,252,.95); border:1px solid #c9d9ec; border-radius:6px;
+    padding:8px 12px; font-size:15px; line-height:1.65; color:#22303e; min-width:128px}
+  .ohlcRow{display:flex; align-items:center; gap:10px}
+  .ohlcRow .ohlc{flex:1}
+  .crossToggle{display:flex; align-items:center; gap:6px; font-size:13.5px;
+    color:var(--muted); white-space:nowrap; cursor:pointer; user-select:none}
+  .crossToggle .pill{border:1.5px solid var(--blue); color:var(--blue);
+    border-radius:999px; padding:2px 10px; font-weight:700; font-size:13px;
+    background:#fff; min-width:52px; text-align:center}
+  .crossToggle.off .pill{border-color:#c4cfdb; color:var(--muted)}
+  .refBtns{margin-left:auto; display:flex; gap:8px}
+  .lockBtn{border:1.5px solid var(--orange); color:var(--orange); background:#fff;
+    border-radius:999px; padding:7px 16px; font-size:15px; font-weight:700; cursor:pointer}
+  .chgBtn{border:1.5px solid var(--blue); color:var(--blue); background:#fff;
+    border-radius:999px; padding:7px 16px; font-size:15px; font-weight:700; cursor:pointer}
+  .lockNote{display:none; background:#fff8ec; border-top:1px solid #f3dfba;
+    color:#7a5a12; font-size:14px; line-height:1.7; padding:12px 16px}
+  .lockNote.on{display:block}
   /* 參考價列 */
   .refBar{background:var(--card); border-top:1px solid var(--border);
     padding:12px 16px; display:flex; align-items:center; gap:10px; flex-wrap:wrap}
@@ -141,11 +161,14 @@
         <span class="chg" id="chg">--</span>
         <span class="chgPct" id="chgPct">--</span>
       </div>
-      <div class="ohlc">
-        <span>開 <b id="open" class="down">--</b></span>
-        <span>高 <b id="high" class="up">--</b></span>
-        <span>低 <b id="low" class="down">--</b></span>
-        <span>參考 <b id="ref">--</b></span>
+      <div class="ohlcRow">
+        <div class="ohlc">
+          <span>開 <b id="open" class="down">--</b></span>
+          <span>高 <b id="high" class="up">--</b></span>
+          <span>低 <b id="low" class="down">--</b></span>
+          <span>參考 <b id="ref">--</b></span>
+        </div>
+        <span class="crossToggle" id="crossToggle">查價線 <span class="pill" id="crossPill">ON</span></span>
       </div>
       <div class="ohlc">
         <span>買 <b id="bid" class="up">--</b></span>
@@ -155,17 +178,19 @@
       <div class="stamp" id="stamp">等待第一筆報價…</div>
     </section>
 
-    <section class="chartCard"><canvas id="chart"></canvas></section>
+    <section class="chartCard"><canvas id="chart"></canvas><div class="crossTip" id="crossTip"></div></section>
 
     <div class="refBar">
       <span class="rp">參考價 <b id="ref2">--</b></span>
       <span class="live"><span class="dot" id="dot"></span><span id="liveText">連線中…</span></span>
-      <div class="stepPills" id="stepPills">
-        <button type="button" data-step="25">25點</button>
-        <button type="button" data-step="50" class="on">50點</button>
-        <button type="button" data-step="100">100點</button>
+      <div class="refBtns">
+        <button type="button" class="lockBtn" id="lockBtn">◉ 鎖屏報價</button>
+        <button type="button" class="chgBtn" id="chgBtn">漲跌 50點 ›</button>
       </div>
     </div>
+    <div class="lockNote" id="lockNote">網頁版縮小或鎖屏後會被 iOS 暫停，無法在鎖定畫面持續顯示報價，
+      這是瀏覽器的限制。畫面開著時每 2 秒即時更新；切回前景會立刻刷新。
+      若需要背景通知，請改用伺服器端監控（達標傳訊息）。</div>
 
     <section class="logCard" id="logCard">
       <ul class="log" id="log"></ul>
@@ -253,6 +278,7 @@ let quote = null;                      // 最新報價（目前交易中的盤�
 let bars = [], prevBars = [];          // {t:Date, close, high, low, volume}
 let step = 50, lastBucket = null;
 let lastOkAt = 0, tickBusy = false, barsBusy = false, failCount = 0;
+let crossOn = true, crossIdx = null, chartGeom = null;
 
 function autoSession(){
   const now = new Date(new Date().toLocaleString("en-US", {timeZone:"Asia/Taipei"}));
@@ -421,6 +447,8 @@ function drawChart(){
   let hi = Math.max(...closes, ...marks.map(m => m.v));
   let lo = Math.min(...closes, ...marks.map(m => m.v));
   const pad = Math.max((hi-lo)*0.06, 30); hi += pad; lo -= pad;
+  if (ref != null){ const dev = Math.max(hi-ref, ref-lo); hi = ref+dev; lo = ref-dev; }
+  chartGeom = {padL, padR, padT, plotH, span, lo, hi, W, H};
   const X = off => padL + (W-padL-padR) * Math.min(off, span)/span;
   const Y = v => padT + plotH * (1 - (v-lo)/(hi-lo));
 
@@ -430,8 +458,13 @@ function drawChart(){
   for (let v = Math.ceil(lo/stepY)*stepY; v <= hi; v += stepY){
     ctx.strokeStyle = "#e7edf4"; ctx.setLineDash([4,4]); ctx.beginPath();
     ctx.moveTo(padL, Y(v)); ctx.lineTo(W-padR, Y(v)); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = "#5b7ba6"; ctx.fillText(fmt(v), W-padR+6, Y(v)+4);
   }
+  // 右軸上/中/下價位（上緣、參考價、下緣）
+  ctx.font = "14px sans-serif";
+  ctx.fillStyle = "#e5484d"; ctx.fillText(fmt(hi), W-padR+6, padT+12);
+  if (ref != null){ ctx.fillStyle = "#22303e"; ctx.fillText(fmt(ref), W-padR+6, Y(ref)+5); }
+  ctx.fillStyle = "#1a9e54"; ctx.fillText(fmt(lo), W-padR+6, padT+plotH-2);
+  ctx.font = "12px sans-serif";
   // 時間格線
   ctx.textAlign = "center";
   for (const h of ticks){
@@ -463,7 +496,14 @@ function drawChart(){
   ctx.lineTo(X(barOffset(lastB.t, viewSession)), padT+plotH);
   ctx.lineTo(X(barOffset(bars[0].t, viewSession)), padT+plotH);
   ctx.closePath();
-  ctx.fillStyle = up ? "rgba(229,72,77,.13)" : "rgba(26,158,84,.13)"; ctx.fill();
+  if (ref != null){
+    ctx.save(); ctx.beginPath(); ctx.rect(padL, padT, W-padL-padR, Y(ref)-padT);
+    ctx.clip(); ctx.fillStyle = "rgba(229,72,77,.20)"; ctx.fill(); ctx.restore();
+    ctx.save(); ctx.beginPath(); ctx.rect(padL, Y(ref), W-padL-padR, padT+plotH-Y(ref));
+    ctx.clip(); ctx.fillStyle = "rgba(26,158,84,.14)"; ctx.fill(); ctx.restore();
+  } else {
+    ctx.fillStyle = up ? "rgba(229,72,77,.13)" : "rgba(26,158,84,.13)"; ctx.fill();
+  }
   // 最新點
   ctx.beginPath();
   ctx.arc(X(barOffset(lastB.t, viewSession)), Y(lastB.close), 3.5, 0, 7);
@@ -489,6 +529,15 @@ function drawChart(){
     ctx.fillStyle = "rgba(255,255,255,.92)"; ctx.fill();
     ctx.strokeStyle = m.c; ctx.lineWidth = 1.2; ctx.stroke();
     ctx.fillStyle = m.c; ctx.fillText(text, padL+10, y+4.5);
+  }
+  // 查價十字線
+  if (crossOn && crossIdx != null && bars[crossIdx]){
+    const b = bars[crossIdx];
+    const x = X(barOffset(b.t, viewSession)), y = Y(b.close);
+    ctx.strokeStyle = "#14467c"; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT+plotH+volH); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W-padR, y); ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y, 4, 0, 7); ctx.fillStyle = "#14467c"; ctx.fill();
   }
 }
 
@@ -598,12 +647,64 @@ async function tick(){
 /* ---------- 互動 ---------- */
 function setStep(v){
   step = v;
-  document.querySelectorAll("#stepPills button, #stepPills2 button")
+  document.querySelectorAll("#stepPills2 button")
     .forEach(b => b.classList.toggle("on", +b.dataset.step === v));
+  $("chgBtn").textContent = "漲跌 " + v + "點 ›";
   seedLog();
 }
-document.querySelectorAll("#stepPills button, #stepPills2 button")
+document.querySelectorAll("#stepPills2 button")
   .forEach(b => b.onclick = () => setStep(+b.dataset.step));
+$("chgBtn").onclick = () => setStep(step === 25 ? 50 : step === 50 ? 100 : 25);
+$("lockBtn").onclick = () => $("lockNote").classList.toggle("on");
+
+/* 查價線拖曳 */
+function crossAt(clientX){
+  if (!chartGeom || !bars.length) return;
+  const cv = $("chart"), r = cv.getBoundingClientRect();
+  const x = clientX - r.left;
+  const {padL, padR, span, W} = chartGeom;
+  const off = (x - padL) / (W - padL - padR) * span;
+  let best = 0, bd = 1e18;
+  bars.forEach((b,i) => {
+    const d = Math.abs(barOffset(b.t, viewSession) - off);
+    if (d < bd){ bd = d; best = i; }
+  });
+  crossIdx = best;
+  drawChart();
+  const b = bars[best], ref = quote ? px(quote.referencePrice) : null;
+  const tip = $("crossTip");
+  const tw = new Date(b.t.toLocaleString("en-US", {timeZone:"Asia/Taipei"}));
+  const hh = tw.getHours(), mm = String(tw.getMinutes()).padStart(2,"0");
+  let html = `時：${hh}:${mm}<br>價：${fmt(b.close)}<br>量：${fmt(b.volume)}`;
+  if (ref != null){
+    const chg = b.close - ref, up = chg >= 0;
+    html += `<br><span class="${up?"up":"down"}">${up?"▲":"▼"} ${fmt(Math.abs(chg))} (${(chg/ref*100).toFixed(2)}%)</span>`;
+  }
+  tip.innerHTML = html;
+  tip.style.display = "block";
+  const bx = padL + (W-padL-padR) * Math.min(barOffset(b.t, viewSession), span)/span;
+  tip.style.left = Math.min(Math.max(6, bx + 14), W - 150) + "px";
+  tip.style.top = "56px";
+}
+function crossHide(){ crossIdx = null; $("crossTip").style.display = "none"; drawChart(); }
+(function(){
+  const cv = $("chart");
+  let dragging = false;
+  cv.addEventListener("pointerdown", e => {
+    if (!crossOn) return;
+    dragging = true; cv.setPointerCapture(e.pointerId); crossAt(e.clientX);
+  });
+  cv.addEventListener("pointermove", e => { if (dragging && crossOn) crossAt(e.clientX); });
+  cv.addEventListener("pointerup", () => { dragging = false; });
+  cv.addEventListener("pointercancel", () => { dragging = false; crossHide(); });
+})();
+$("crossToggle").onclick = () => {
+  crossOn = !crossOn;
+  $("crossPill").textContent = crossOn ? "ON" : "OFF";
+  $("crossToggle").classList.toggle("off", !crossOn);
+  $("chart").style.touchAction = crossOn ? "none" : "pan-y";
+  if (!crossOn) crossHide(); else drawChart();
+};
 
 function showPage(name){
   document.querySelectorAll(".page").forEach(p =>
