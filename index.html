@@ -130,7 +130,7 @@ let viewSession = autoSession();      // "day" | "night"（圖表與紀錄所屬
 let quote = null;                      // 最新報價（目前交易中的盤別）
 let bars = [];                         // {t:Date, close:Number}
 let step = 50, lastBucket = null, logSeeded = false;
-let lastOkAt = 0;
+let lastOkAt = 0, tickBusy = false, barsBusy = false, failCount = 0;
 
 function autoSession(){
   const now = new Date(new Date().toLocaleString("en-US", {timeZone:"Asia/Taipei"}));
@@ -143,8 +143,14 @@ async function rpc(method, params){
   const headers = {"Content-Type":"application/json",
     "Accept":"application/json, text/event-stream"};
   if (sessionId) headers["Mcp-Session-Id"] = sessionId;
-  const res = await fetch(MCP_URL, {method:"POST", headers,
-    body: JSON.stringify({jsonrpc:"2.0", id:++rpcId, method, params})});
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 8000);
+  let res;
+  try{
+    res = await fetch(MCP_URL, {method:"POST", headers, signal:ctrl.signal,
+      body: JSON.stringify({jsonrpc:"2.0", id:++rpcId, method, params})});
+  } finally { clearTimeout(timer); }
+  if (!res.ok){ sessionId = null; throw new Error("HTTP " + res.status); }
   const sid = res.headers.get("Mcp-Session-Id");
   if (sid) sessionId = sid;
   const text = await res.text();
@@ -175,11 +181,12 @@ async function callTool(name, method, args){
     const r = await rpc("tools/call", {name, arguments:{method, args}});
     return JSON.parse(r.content[0].text).data;
   }catch(e){
-    if (/session/i.test(e.message)){ sessionId = null; await ensureSession();
-      const r = await rpc("tools/call", {name, arguments:{method, args}});
-      return JSON.parse(r.content[0].text).data;
-    }
-    throw e;
+    // 任何失敗都換新 session 重試一次（session 失效/限流/暫時性錯誤）
+    sessionId = null;
+    await new Promise(r => setTimeout(r, 600));
+    await ensureSession();
+    const r = await rpc("tools/call", {name, arguments:{method, args}});
+    return JSON.parse(r.content[0].text).data;
   }
 }
 
@@ -354,14 +361,17 @@ function beep(up){
 
 /* ---------- 主迴圈 ---------- */
 async function loadBars(){
+  if (barsBusy) return; barsBusy = true;
   try{ bars = await fetchBars(viewSession); drawChart(); if (quote) seedLog(); }
   catch(e){ /* 圖表失敗不影響報價 */ }
+  finally{ barsBusy = false; }
 }
 
 async function tick(){
+  if (tickBusy) return; tickBusy = true;
   try{
     quote = await fetchQuote();
-    lastOkAt = Date.now();
+    lastOkAt = Date.now(); failCount = 0;
     renderQuote(); checkAlert();
     // 把最新價併入走勢圖尾端
     if (quote.session === viewSession && bars.length){
@@ -370,9 +380,12 @@ async function tick(){
       drawChart();
     }
   }catch(e){
-    $("liveText").textContent = "連線失敗，重試中…";
-    $("dot").className = "dot stale";
-  }
+    failCount++;
+    if (failCount >= 3){
+      $("liveText").textContent = "連線失敗，重試中…";
+      $("dot").className = "dot stale";
+    }
+  } finally { tickBusy = false; }
 }
 
 $("btnDay").onclick = () => { viewSession = "day"; setSeg(); loadBars(); };
@@ -384,8 +397,16 @@ setSeg();
 (async () => {
   await tick();
   await loadBars();
-  setInterval(tick, POLL_MS);
+  (async function loop(){
+    while (true){
+      await new Promise(r => setTimeout(r, POLL_MS));
+      await tick();               // 等上一筆完成才排下一筆，不重疊
+    }
+  })();
   setInterval(loadBars, 60000);   // 每分鐘重抓 1 分 K 校正走勢
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) tick();  // 切回前景立刻更新
+  });
 })();
 </script>
 </body>
