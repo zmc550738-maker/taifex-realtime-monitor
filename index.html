@@ -3,6 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" id="metaTheme" content="#0f2a4a">
+<script>(function(){try{var t=localStorage.getItem("taizhi-theme")||"auto";
+var dark=t==="dark"||(t==="auto"&&matchMedia("(prefers-color-scheme: dark)").matches);
+document.documentElement.dataset.theme=dark?"dark":"light";}catch(e){}})();</script>
 <title>台指監控 · 夜盤即時與持股估算</title>
 <style>
   :root{
@@ -153,6 +157,26 @@
   nav.tabs button svg{width:24px; height:24px; fill:none; stroke:currentColor;
     stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round}
   nav.tabs button.on{color:var(--blue2); font-weight:700; box-shadow:inset 0 3px 0 var(--gold)}
+  /* 黑夜模式（逐區調整，非單純反色；紅綠漲跌色不變） */
+  html[data-theme="dark"]{--bg:#0b1220; --card:#131e30; --text:#e8eef6;
+    --muted:#93a5bb; --border:#24344c; --blue:#7fb0e0; --blue2:#d7e5f5}
+  html[data-theme="dark"] .quote{background:linear-gradient(180deg,#16263e,#101c2e)}
+  html[data-theme="dark"] .chartCard{background:#0e1828}
+  html[data-theme="dark"] .crossTip{background:rgba(20,34,54,.96);
+    border-color:#33507a; color:#e8eef6}
+  html[data-theme="dark"] .crossToggle .pill{background:#16263e}
+  html[data-theme="dark"] .lockBtn,html[data-theme="dark"] .chgBtn{background:#16263e}
+  html[data-theme="dark"] .lockNote{background:#2a2110; border-top-color:#5a4718; color:#ecd9a0}
+  html[data-theme="dark"] .holdCard h2{color:#e8eef6}
+  html[data-theme="dark"] .holdRow input{background:#0e1828; color:#e8eef6}
+  html[data-theme="dark"] .sellLine{background:#2a2110; border-color:#5a4718; color:#f0e2b6}
+  html[data-theme="dark"] .sellLine b{color:#e8c85a}
+  html[data-theme="dark"] .stepPills button{background:#16263e}
+  html[data-theme="dark"] .stepPills button.on{background:var(--gold); color:#0f2a4a;
+    border-color:var(--gold)}
+  html[data-theme="dark"] .switch i{background:#33465f}
+  html[data-theme="dark"] nav.tabs{background:#101c2e}
+  html[data-theme="dark"] nav.tabs button.on{color:#e8c85a}
 </style>
 </head>
 <body>
@@ -274,6 +298,13 @@
           <button type="button" data-step="25">25點</button>
           <button type="button" data-step="50" class="on">50點</button>
           <button type="button" data-step="100">100點</button>
+        </div>
+      </div>
+      <div class="setRow"><span>畫面主題</span>
+        <div class="stepPills" id="themePills">
+          <button type="button" data-theme-pref="auto">自動</button>
+          <button type="button" data-theme-pref="light">日間</button>
+          <button type="button" data-theme-pref="dark">黑夜</button>
         </div>
       </div>
       <div class="setRow"><span>聲音提醒</span>
@@ -500,6 +531,7 @@ function barOffset(t, sess){
   return mins - start;
 }
 
+const isDark = () => document.documentElement.dataset.theme === "dark";
 function drawChart(){
   const cv = $("chart"), dpr = window.devicePixelRatio || 1;
   const W = cv.clientWidth, H = cv.clientHeight;
@@ -509,7 +541,7 @@ function drawChart(){
   ctx.clearRect(0,0,W,H);
   ctx.font = "12px sans-serif";
   if (bars.length < 2){
-    ctx.fillStyle = "#7a8794"; ctx.fillText("走勢資料載入中…", 12, 24); return;
+    ctx.fillStyle = isDark() ? "#93a5bb" : "#7a8794"; ctx.fillText("走勢資料載入中…", 12, 24); return;
   }
   const padR = 58, padL = 4, padT = 16, volH = 38, axisH = 20;
   const plotH = H - padT - volH - axisH;
@@ -543,13 +575,13 @@ function drawChart(){
   const stepY = (hi-lo) > 2400 ? 1000 : (hi-lo) > 1200 ? 500 : 250;
   ctx.textAlign = "left";
   for (let v = Math.ceil(lo/stepY)*stepY; v <= hi; v += stepY){
-    ctx.strokeStyle = "#e7edf4"; ctx.setLineDash([4,4]); ctx.beginPath();
+    ctx.strokeStyle = isDark() ? "#22344e" : "#e7edf4"; ctx.setLineDash([4,4]); ctx.beginPath();
     ctx.moveTo(padL, Y(v)); ctx.lineTo(W-padR, Y(v)); ctx.stroke(); ctx.setLineDash([]);
   }
   // 右軸上/中/下價位（上緣、參考價、下緣）
   ctx.font = "14px sans-serif";
   ctx.fillStyle = "#e5484d"; ctx.fillText(fmt(hi), W-padR+6, padT+12);
-  if (ref != null){ ctx.fillStyle = "#22303e"; ctx.fillText(fmt(ref), W-padR+6, Y(ref)+5); }
+  if (ref != null){ ctx.fillStyle = isDark() ? "#e8eef6" : "#22303e"; ctx.fillText(fmt(ref), W-padR+6, Y(ref)+5); }
   ctx.fillStyle = "#1a9e54"; ctx.fillText(fmt(lo), W-padR+6, padT+plotH-2);
   ctx.font = "12px sans-serif";
   // 時間格線
@@ -557,14 +589,14 @@ function drawChart(){
   for (const h of ticks){
     const off = (h*60) - sessionRange(viewSession).start;
     if (off < 0 || off > span) continue;
-    ctx.strokeStyle = "#eef2f7"; ctx.beginPath();
+    ctx.strokeStyle = isDark() ? "#1a2a42" : "#eef2f7"; ctx.beginPath();
     ctx.moveTo(X(off), padT); ctx.lineTo(X(off), padT+plotH+volH); ctx.stroke();
-    ctx.fillStyle = "#7a8794";
+    ctx.fillStyle = isDark() ? "#93a5bb" : "#7a8794";
     ctx.fillText((h%24) + ":00", X(off), H-5);
   }
   // 量柱
   const maxVol = Math.max(...bars.map(b => b.volume), 1);
-  ctx.fillStyle = "rgba(90,110,140,.45)";
+  ctx.fillStyle = isDark() ? "rgba(150,175,210,.5)" : "rgba(90,110,140,.45)";
   const bw = Math.max(1, (W-padL-padR)/span * 0.8);
   for (const b of bars){
     const h = volH * b.volume/maxVol;
@@ -585,9 +617,9 @@ function drawChart(){
   ctx.closePath();
   if (ref != null){
     ctx.save(); ctx.beginPath(); ctx.rect(padL, padT, W-padL-padR, Y(ref)-padT);
-    ctx.clip(); ctx.fillStyle = "rgba(229,72,77,.20)"; ctx.fill(); ctx.restore();
+    ctx.clip(); ctx.fillStyle = isDark() ? "rgba(229,72,77,.32)" : "rgba(229,72,77,.20)"; ctx.fill(); ctx.restore();
     ctx.save(); ctx.beginPath(); ctx.rect(padL, Y(ref), W-padL-padR, padT+plotH-Y(ref));
-    ctx.clip(); ctx.fillStyle = "rgba(26,158,84,.14)"; ctx.fill(); ctx.restore();
+    ctx.clip(); ctx.fillStyle = isDark() ? "rgba(26,158,84,.26)" : "rgba(26,158,84,.14)"; ctx.fill(); ctx.restore();
   } else {
     ctx.fillStyle = up ? "rgba(229,72,77,.13)" : "rgba(26,158,84,.13)"; ctx.fill();
   }
@@ -613,7 +645,7 @@ function drawChart(){
     ctx.beginPath();
     if (ctx.roundRect) ctx.roundRect(padL+2, y-11, tw, 22, 11);
     else ctx.rect(padL+2, y-11, tw, 22);
-    ctx.fillStyle = "rgba(255,255,255,.92)"; ctx.fill();
+    ctx.fillStyle = isDark() ? "rgba(16,28,46,.94)" : "rgba(255,255,255,.92)"; ctx.fill();
     ctx.strokeStyle = m.c; ctx.lineWidth = 1.2; ctx.stroke();
     ctx.fillStyle = m.c; ctx.fillText(text, padL+10, y+4.5);
   }
@@ -621,10 +653,10 @@ function drawChart(){
   if (crossOn && crossIdx != null && bars[crossIdx]){
     const b = bars[crossIdx];
     const x = X(barOffset(b.t, viewSession)), y = Y(b.close);
-    ctx.strokeStyle = "#14467c"; ctx.lineWidth = 1.2;
+    ctx.strokeStyle = isDark() ? "#e8c85a" : "#14467c"; ctx.lineWidth = 1.2;
     ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT+plotH+volH); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W-padR, y); ctx.stroke();
-    ctx.beginPath(); ctx.arc(x, y, 4, 0, 7); ctx.fillStyle = "#14467c"; ctx.fill();
+    ctx.beginPath(); ctx.arc(x, y, 4, 0, 7); ctx.fillStyle = isDark() ? "#e8c85a" : "#14467c"; ctx.fill();
   }
 }
 
@@ -813,7 +845,29 @@ $("btnDay").onclick = () => { viewSession = "day"; setSeg(); loadBars(); };
 $("btnNight").onclick = () => { viewSession = "night"; setSeg(); loadBars(); };
 window.addEventListener("resize", drawChart);
 
-setSeg(); holdInit(); renderHoldings();
+/* ---------- 日間/黑夜主題 ---------- */
+const THEME_KEY = "taizhi-theme";
+let themePref = "auto";
+try{ themePref = localStorage.getItem(THEME_KEY) || "auto"; }catch(e){}
+function applyTheme(){
+  const dark = themePref === "dark" ||
+    (themePref === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  const m = $("metaTheme"); if (m) m.content = dark ? "#0b1220" : "#0f2a4a";
+  document.querySelectorAll("#themePills button")
+    .forEach(b => b.classList.toggle("on", b.dataset.themePref === themePref));
+  drawChart();
+}
+document.querySelectorAll("#themePills button").forEach(b => b.onclick = () => {
+  themePref = b.dataset.themePref;
+  try{ localStorage.setItem(THEME_KEY, themePref); }catch(e){}
+  applyTheme();
+});
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+  if (themePref === "auto") applyTheme();
+});
+
+setSeg(); holdInit(); applyTheme(); renderHoldings();
 (async () => {
   await tick();
   await loadBars();
