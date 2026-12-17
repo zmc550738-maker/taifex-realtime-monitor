@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>台指期即時報價監控</title>
+<style>
+  :root{
+    --bg:#0b1220; --card:#121c30; --card2:#0f1830; --text:#e8eef8; --muted:#8fa3bf;
+    --up:#ff4d4f; --down:#22c55e; --accent:#3b82f6; --border:#22314f;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  body{margin:0; background:var(--bg); color:var(--text);
+    font-family:-apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;}
+  .wrap{max-width:560px; margin:0 auto; padding:12px 12px 32px}
+  header{display:flex; align-items:center; justify-content:space-between; padding:6px 2px 10px}
+  h1{font-size:19px; margin:0; font-weight:700}
+  .live{font-size:12px; color:var(--muted); display:flex; align-items:center; gap:6px}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--down);display:inline-block}
+  .dot.stale{background:#f59e0b}
+  .seg{display:flex; background:var(--card); border:1px solid var(--border); border-radius:12px; padding:4px; margin-bottom:12px}
+  .seg button{flex:1; border:0; background:transparent; color:var(--muted); font-size:16px; font-weight:600;
+    padding:10px 0; border-radius:9px; cursor:pointer}
+  .seg button.on{background:var(--accent); color:#fff}
+  .card{background:var(--card); border:1px solid var(--border); border-radius:16px; padding:16px; margin-bottom:12px}
+  .sym{font-size:14px; color:var(--muted)}
+  .priceRow{display:flex; align-items:baseline; gap:14px; flex-wrap:wrap; margin-top:2px}
+  .price{font-size:52px; font-weight:800; line-height:1.05; font-variant-numeric:tabular-nums}
+  .chg{font-size:24px; font-weight:700; font-variant-numeric:tabular-nums}
+  .chgPct{font-size:17px; font-weight:600}
+  .up{color:var(--up)} .down{color:var(--down)}
+  .vol{margin-left:auto; text-align:right; font-size:14px; color:var(--muted)}
+  .vol b{display:block; font-size:20px; color:#f59e0b; font-variant-numeric:tabular-nums}
+  .ohlc{display:flex; gap:16px; flex-wrap:wrap; margin-top:10px; font-size:15px; color:var(--muted);
+    font-variant-numeric:tabular-nums}
+  .ohlc b{color:var(--text); font-weight:600}
+  .stamp{margin-top:10px; font-size:12.5px; color:var(--muted); line-height:1.6}
+  .stamp .warn{color:#f59e0b; font-weight:600}
+  canvas{width:100%; height:260px; display:block}
+  .chartHead{display:flex; justify-content:space-between; align-items:center; margin-bottom:8px}
+  .chartHead .t{font-weight:700; font-size:15px}
+  .chartHead .s{font-size:12px; color:var(--muted)}
+  .ctl{display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:14px; color:var(--muted)}
+  .ctl select{background:var(--card2); color:var(--text); border:1px solid var(--border);
+    border-radius:8px; padding:6px 8px; font-size:14px}
+  .ctl label{display:flex; align-items:center; gap:5px; cursor:pointer}
+  .logTitle{font-weight:700; font-size:15px; margin:14px 0 4px}
+  ul.log{list-style:none; margin:0; padding:0}
+  ul.log li{display:flex; justify-content:space-between; gap:10px; padding:11px 2px;
+    border-bottom:1px solid var(--border); font-size:16px; font-variant-numeric:tabular-nums}
+  ul.log li:last-child{border-bottom:0}
+  ul.log .when{color:var(--muted); font-size:13px; white-space:nowrap; padding-top:3px}
+  .empty{color:var(--muted); font-size:14px; padding:14px 2px}
+  footer{font-size:12px; color:var(--muted); line-height:1.7; padding:4px 2px}
+  footer a{color:var(--accent); text-decoration:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>台指期即時報價監控</h1>
+    <div class="live"><span class="dot" id="dot"></span><span id="liveText">連線中…</span></div>
+  </header>
+
+  <div class="seg" role="tablist">
+    <button id="btnDay" type="button">日盤</button>
+    <button id="btnNight" type="button">夜盤</button>
+  </div>
+
+  <section class="card">
+    <div class="sym" id="symName">台指期貨近月</div>
+    <div class="priceRow">
+      <div class="price" id="price">--</div>
+      <div>
+        <div class="chg" id="chg">--</div>
+        <div class="chgPct" id="chgPct">--</div>
+      </div>
+      <div class="vol">成交量<b id="volume">--</b></div>
+    </div>
+    <div class="ohlc">
+      <span>開 <b id="open">--</b></span>
+      <span>高 <b id="high" class="up">--</b></span>
+      <span>低 <b id="low" class="down">--</b></span>
+      <span>參考 <b id="ref">--</b></span>
+    </div>
+    <div class="stamp" id="stamp">等待第一筆報價…</div>
+  </section>
+
+  <section class="card">
+    <div class="chartHead">
+      <div class="t" id="chartTitle">走勢圖</div>
+      <div class="s">1 分 K 收盤 · 虛線為高/低與整數關卡</div>
+    </div>
+    <canvas id="chart"></canvas>
+  </section>
+
+  <section class="card">
+    <div class="ctl">
+      <span>波動提醒間隔</span>
+      <select id="stepSel">
+        <option value="25">25 點</option>
+        <option value="50" selected>50 點</option>
+        <option value="100">100 點</option>
+      </select>
+      <label><input type="checkbox" id="soundChk"> 聲音</label>
+      <label><input type="checkbox" id="vibrateChk"> 震動</label>
+    </div>
+    <div class="logTitle">監控紀錄</div>
+    <ul class="log" id="log"></ul>
+    <div class="empty" id="logEmpty">尚無紀錄，累計漲跌跨過間隔時會新增一筆。</div>
+  </section>
+
+  <footer>
+    資料來源：CubeLV 公開 Market Data API（TAIFEX 台指期近月 TXF1，免登入）。
+    報價每 2 秒更新，畫面顯示交易所時間戳，可自行核對即時性；公開來源與券商逐筆報價可能差 1–3 秒。
+    本工具僅供資訊參考，不構成投資建議，無下單功能。開源 MIT 授權。
+  </footer>
+</div>
+
+<script>
+"use strict";
+const MCP_URL = "https://app-api.cubelv.com/mcp/taiwan-futures";
+const POLL_MS = 2000;
+const $ = id => document.getElementById(id);
+const fmt = n => n == null || isNaN(n) ? "--" : Math.round(n).toLocaleString("en-US");
+const px = p => p == null ? null : p.unscaled / Math.pow(10, p.scale);
+
+let sessionId = null, rpcId = 0;
+let viewSession = autoSession();      // "day" | "night"（圖表與紀錄所屬盤別）
+let quote = null;                      // 最新報價（目前交易中的盤別）
+let bars = [];                         // {t:Date, close:Number}
+let step = 50, lastBucket = null, logSeeded = false;
+let lastOkAt = 0;
+
+function autoSession(){
+  const now = new Date(new Date().toLocaleString("en-US", {timeZone:"Asia/Taipei"}));
+  const mins = now.getHours()*60 + now.getMinutes();
+  if (mins >= 8*60+30 && mins < 14*60) return "day";   // 日盤 08:45–13:45
+  return "night";                                       // 夜盤 15:00–05:00，其餘時段顯示夜盤
+}
+
+async function rpc(method, params){
+  const headers = {"Content-Type":"application/json",
+    "Accept":"application/json, text/event-stream"};
+  if (sessionId) headers["Mcp-Session-Id"] = sessionId;
+  const res = await fetch(MCP_URL, {method:"POST", headers,
+    body: JSON.stringify({jsonrpc:"2.0", id:++rpcId, method, params})});
+  const sid = res.headers.get("Mcp-Session-Id");
+  if (sid) sessionId = sid;
+  const text = await res.text();
+  let raw = text;
+  if (raw.includes("\ndata:") || raw.startsWith("event:")){
+    const datas = raw.split("\n").filter(l => l.startsWith("data:")).map(l => l.slice(5).trim());
+    raw = datas[datas.length-1];
+  }
+  const json = JSON.parse(raw);
+  if (json.error) throw new Error(json.error.message || "RPC error");
+  return json.result;
+}
+
+async function ensureSession(){
+  if (sessionId) return;
+  await rpc("initialize", {protocolVersion:"2025-06-18", capabilities:{},
+    clientInfo:{name:"taifex-realtime-monitor", version:"1.0"}});
+  // notifications/initialized（不等待結果）
+  fetch(MCP_URL, {method:"POST",
+    headers:{"Content-Type":"application/json","Accept":"application/json, text/event-stream",
+             "Mcp-Session-Id":sessionId},
+    body: JSON.stringify({jsonrpc:"2.0", method:"notifications/initialized"})}).catch(()=>{});
+}
+
+async function callTool(name, method, args){
+  await ensureSession();
+  try{
+    const r = await rpc("tools/call", {name, arguments:{method, args}});
+    return JSON.parse(r.content[0].text).data;
+  }catch(e){
+    if (/session/i.test(e.message)){ sessionId = null; await ensureSession();
+      const r = await rpc("tools/call", {name, arguments:{method, args}});
+      return JSON.parse(r.content[0].text).data;
+    }
+    throw e;
+  }
+}
+
+async function fetchQuote(){
+  return callTool("get_quotes", "quote", {market:"TAIFEX", symbol:"TXF1"});
+}
+async function fetchBars(sess){
+  const d = await callTool("get_price_history", "history",
+    {market:"TAIFEX", symbol:"TXF1", interval:"1m", session:sess, limit:900});
+  return (d.bars || []).map(b => ({t:new Date(b.at), close:px(b.close)}))
+    .filter(b => b.close != null);
+}
+
+/* ---------- 畫面更新 ---------- */
+function setSeg(){
+  $("btnDay").classList.toggle("on", viewSession === "day");
+  $("btnNight").classList.toggle("on", viewSession === "night");
+  $("chartTitle").textContent = (viewSession === "day" ? "日盤" : "夜盤") + "走勢圖";
+}
+
+function renderQuote(){
+  if (!quote) return;
+  const last = px(quote.lastPrice), ref = px(quote.referencePrice);
+  const chg = last - ref, up = chg >= 0;
+  $("symName").textContent =
+    `${quote.name || "台指期貨近月"}（${quote.contract || "TXF1"}）· ` +
+    (quote.session === "night" ? "夜盤" : "日盤");
+  $("price").textContent = fmt(last);
+  $("price").className = "price " + (up ? "up" : "down");
+  $("chg").textContent = (up ? "▲ " : "▼ ") + fmt(Math.abs(chg));
+  $("chg").className = "chg " + (up ? "up" : "down");
+  $("chgPct").textContent = "(" + (up ? "+" : "") +
+    (quote.changeRate != null ? quote.changeRate.toFixed(2) : (chg/ref*100).toFixed(2)) + "%)";
+  $("chgPct").className = "chgPct " + (up ? "up" : "down");
+  $("volume").textContent = fmt(quote.totalVolume) + " 口";
+  $("open").textContent = fmt(px(quote.openPrice));
+  $("high").textContent = fmt(px(quote.highPrice));
+  $("low").textContent  = fmt(px(quote.lowPrice));
+  $("ref").textContent  = fmt(ref);
+
+  // 交易所時間戳 exchangeTime = HHMMSSmmm000（台北時間）
+  const et = String(quote.exchangeTime || "");
+  const etStr = et.length >= 6 ? `${et.slice(0,2)}:${et.slice(2,4)}:${et.slice(4,6)}` : "--";
+  const recv = quote.receivedAt ? new Date(quote.receivedAt) : null;
+  const recvStr = recv ? recv.toLocaleTimeString("zh-TW",
+    {timeZone:"Asia/Taipei", hour12:false}) : "--";
+  const ageSec = recv ? Math.max(0, (Date.now() - recv.getTime())/1000) : null;
+  const stale = ageSec != null && ageSec > 15;
+  $("stamp").innerHTML =
+    `交易所時間 ${etStr} · 資料接收 ${recvStr}` +
+    (ageSec != null ? ` · 約 ${ageSec.toFixed(0)} 秒前` : "") +
+    (stale ? ` <span class="warn">（非交易時段或資料未更新）</span>` : "");
+  $("dot").className = "dot" + (stale ? " stale" : "");
+  $("liveText").textContent = stale ? "資料未更新" : "即時更新中";
+}
+
+function drawChart(){
+  const cv = $("chart"), dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth, H = cv.clientHeight;
+  if (!W) return;
+  cv.width = W*dpr; cv.height = H*dpr;
+  const ctx = cv.getContext("2d"); ctx.scale(dpr, dpr);
+  ctx.clearRect(0,0,W,H);
+  if (bars.length < 2){
+    ctx.fillStyle = "#8fa3bf"; ctx.font = "14px sans-serif";
+    ctx.fillText("走勢資料載入中…", 12, 24); return;
+  }
+  const padR = 64, padL = 6, padT = 14, padB = 22;
+  const closes = bars.map(b => b.close);
+  let hi = Math.max(...closes), lo = Math.min(...closes);
+  if (quote && quote.session === viewSession){
+    hi = Math.max(hi, px(quote.highPrice) ?? hi);
+    lo = Math.min(lo, px(quote.lowPrice) ?? lo);
+  }
+  const span = Math.max(hi - lo, 10), mid = (hi+lo)/2;
+  hi = mid + span*0.56; lo = mid - span*0.56;
+  const X = i => padL + (W-padL-padR) * i/(bars.length-1);
+  const Y = v => padT + (H-padT-padB) * (1 - (v-lo)/(hi-lo));
+  const ref = quote ? px(quote.referencePrice) : null;
+  const up = ref == null || closes[closes.length-1] >= ref;
+  const line = up ? "#ff4d4f" : "#22c55e";
+
+  // 參考價線
+  if (ref != null && ref > lo && ref < hi){
+    ctx.strokeStyle = "#3b4a68"; ctx.setLineDash([4,4]); ctx.beginPath();
+    ctx.moveTo(padL, Y(ref)); ctx.lineTo(W-padR, Y(ref)); ctx.stroke(); ctx.setLineDash([]);
+  }
+  // 整數關卡（每 1,000 點）
+  ctx.font = "11px sans-serif";
+  for (let v = Math.ceil(lo/1000)*1000; v < hi; v += 1000){
+    ctx.strokeStyle = "rgba(245,158,11,.45)"; ctx.setLineDash([6,4]); ctx.beginPath();
+    ctx.moveTo(padL, Y(v)); ctx.lineTo(W-padR, Y(v)); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = "#f59e0b"; ctx.fillText(fmt(v), W-padR+6, Y(v)+4);
+  }
+  // 高 / 低標籤
+  const hiV = Math.max(...closes), loV = Math.min(...closes);
+  ctx.fillStyle = "#ff4d4f"; ctx.fillText(fmt(hiV), W-padR+6, Y(hiV)+4);
+  ctx.fillStyle = "#22c55e"; ctx.fillText(fmt(loV), W-padR+6, Y(loV)+4);
+  // 面積 + 線
+  ctx.beginPath();
+  closes.forEach((c,i) => i ? ctx.lineTo(X(i),Y(c)) : ctx.moveTo(X(i),Y(c)));
+  ctx.strokeStyle = line; ctx.lineWidth = 1.8; ctx.stroke();
+  ctx.lineTo(X(closes.length-1), H-padB); ctx.lineTo(X(0), H-padB); ctx.closePath();
+  ctx.fillStyle = up ? "rgba(255,77,79,.14)" : "rgba(34,197,94,.14)"; ctx.fill();
+  // 時間軸（起訖）
+  ctx.fillStyle = "#8fa3bf";
+  const tf = d => d.toLocaleTimeString("zh-TW",
+    {timeZone:"Asia/Taipei", hour:"2-digit", minute:"2-digit", hour12:false});
+  ctx.fillText(tf(bars[0].t), padL, H-6);
+  const end = tf(bars[bars.length-1].t);
+  ctx.fillText(end, W-padR-ctx.measureText(end).width, H-6);
+}
+
+/* ---------- 波動監控紀錄 ---------- */
+function bucketOf(chg){ return Math.trunc(chg/step); }
+
+function addLog(chg, price, when, silent){
+  const li = document.createElement("li");
+  const up = chg >= 0;
+  li.innerHTML = `<span class="${up?"up":"down"}">${up?"上升":"下降"} ${fmt(Math.abs(chg))} 點` +
+    `</span><span>到 ${fmt(price)}</span>` +
+    `<span class="when">${when}</span>`;
+  const log = $("log");
+  log.prepend(li);
+  while (log.children.length > 60) log.lastChild.remove();
+  $("logEmpty").style.display = "none";
+  if (!silent){
+    if ($("soundChk").checked) beep(up);
+    if ($("vibrateChk").checked && navigator.vibrate) navigator.vibrate(120);
+  }
+}
+
+function seedLog(){
+  // 用 1 分 K 回推本盤已發生的跨越紀錄
+  $("log").innerHTML = ""; lastBucket = null; logSeeded = true;
+  if (!quote) return;
+  const ref = px(quote.referencePrice);
+  const tf = d => d.toLocaleTimeString("zh-TW",
+    {timeZone:"Asia/Taipei", hour:"2-digit", minute:"2-digit", hour12:false});
+  for (const b of bars){
+    const chg = b.close - ref, bk = bucketOf(chg);
+    if (lastBucket !== null && bk !== lastBucket)
+      addLog(bk*step, b.close, tf(b.t), true);
+    lastBucket = bk;
+  }
+}
+
+function checkAlert(){
+  if (!quote || quote.session !== viewSession) return;
+  const last = px(quote.lastPrice), ref = px(quote.referencePrice);
+  const chg = last - ref, bk = bucketOf(chg);
+  if (lastBucket === null){ lastBucket = bk; return; }
+  if (bk !== lastBucket){
+    const now = new Date().toLocaleTimeString("zh-TW",
+      {timeZone:"Asia/Taipei", hour:"2-digit", minute:"2-digit", hour12:false});
+    addLog(bk*step, last, now, false);
+    lastBucket = bk;
+  }
+}
+
+let audioCtx = null;
+function beep(up){
+  try{
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.frequency.value = up ? 880 : 440; o.connect(g); g.connect(audioCtx.destination);
+    g.gain.setValueAtTime(.15, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(.001, audioCtx.currentTime + .35);
+    o.start(); o.stop(audioCtx.currentTime + .35);
+  }catch(e){}
+}
+
+/* ---------- 主迴圈 ---------- */
+async function loadBars(){
+  try{ bars = await fetchBars(viewSession); drawChart(); if (quote) seedLog(); }
+  catch(e){ /* 圖表失敗不影響報價 */ }
+}
+
+async function tick(){
+  try{
+    quote = await fetchQuote();
+    lastOkAt = Date.now();
+    renderQuote(); checkAlert();
+    // 把最新價併入走勢圖尾端
+    if (quote.session === viewSession && bars.length){
+      const last = px(quote.lastPrice);
+      bars[bars.length-1] = {t:new Date(), close:last};
+      drawChart();
+    }
+  }catch(e){
+    $("liveText").textContent = "連線失敗，重試中…";
+    $("dot").className = "dot stale";
+  }
+}
+
+$("btnDay").onclick = () => { viewSession = "day"; setSeg(); loadBars(); };
+$("btnNight").onclick = () => { viewSession = "night"; setSeg(); loadBars(); };
+$("stepSel").onchange = e => { step = +e.target.value; seedLog(); };
+window.addEventListener("resize", drawChart);
+
+setSeg();
+(async () => {
+  await tick();
+  await loadBars();
+  setInterval(tick, POLL_MS);
+  setInterval(loadBars, 60000);   // 每分鐘重抓 1 分 K 校正走勢
+})();
+</script>
+</body>
+</html>
